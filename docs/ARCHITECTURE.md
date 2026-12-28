@@ -1,23 +1,22 @@
-# Architecture
+# PhishLens: Architecture
 
-## Tech stack
+## Stack
 | Layer | Choice |
 |---|---|
 | Language | Python 3.11+ |
 | Data | pandas, NumPy, tldextract |
-| ML and NLP | scikit-learn, XGBoost, TF-IDF; DistilBERT only as an offline comparison |
+| Models | scikit-learn, XGBoost, TF-IDF; DistilBERT as an offline comparison only |
 | Explanations | XGBoost feature contributions (SHAP values) |
 | API | FastAPI, Pydantic, Uvicorn |
 | Frontend | HTML, CSS, vanilla JavaScript served by FastAPI |
 | Quality | pytest, ruff, GitHub Actions |
 | Deploy | Docker, Render |
+| Storage | None in v1 |
 
-FastAPI is chosen over Flask for input validation and automatic API docs.
-
-## Online flow
+## Request flow
 ```mermaid
 flowchart TD
-  U[User: URL or email] --> API[FastAPI: validate and limit]
+  U[URL or email] --> API[FastAPI: validate and limit]
   API --> P[Parser]
   P --> UF[URL features]
   P --> TF[Email text features]
@@ -34,36 +33,33 @@ flowchart TD
 ## Training pipeline
 ```mermaid
 flowchart LR
-  A[Raw data] --> B[Clean and deduplicate]
+  A[Raw data] --> B[Clean, deduplicate, resolve label conflicts]
   B --> C[Leakage audit]
-  C --> D[Grouped train, validation, test split]
+  C --> D[Grouped train / validation / test split]
   D --> E[Baselines]
   E --> G[XGBoost and tuning]
-  G --> H[Calibrate and pick thresholds on validation]
-  H --> I[Final test once, plus external test]
-  I --> J[Save model and metrics]
+  G --> H[Calibration and thresholds on validation]
+  H --> I[Final test and external test]
+  I --> J[Saved model and metrics.json]
 ```
 
-## Datasets
-| Use | Source | Watch out |
+## Data
+| Use | Source | Notes |
 |---|---|---|
-| URLs | PhiUSIIL, UCI id 967 (about 134,850 legitimate, 100,945 phishing, CC BY 4.0): https://archive.ics.uci.edu/dataset/967/phiusiil+phishing+url+dataset | Label 1 = legitimate, so flip it. Legitimate URLs all look like https://www., so models can cheat |
-| Extra URL test | PhreshPhish: https://huggingface.co/datasets/phreshphish/phreshphish | Large; read the dataset card and sample it |
-| Fresh phishing | OpenPhish community feed: https://openphish.com | Check terms; save the date |
-| Popular domains | Tranco: https://tranco-list.eu | Domains only, not full links |
-| Emails | Curated sets on Zenodo: https://zenodo.org/records/8339691 | Old mail; some "positive" labels mean spam, not phishing |
+| URLs | PhiUSIIL (UCI 967), 235,795 rows | Label 1 = legitimate, 0 = phishing. All legitimate URLs start with `https://www.`. Page-derived columns are not used |
+| URLs, candidate or external test | PhreshPhish (Hugging Face) | Dataset card to be reviewed |
+| Fresh phishing | OpenPhish community feed | Dated snapshots; check terms |
+| Popular domains | Tranco list | Domains only |
+| Emails | Curated phishing email sets (Zenodo 8339691) | Labels checked for phishing vs spam |
 
-Also hand-collect about 200 **hard legitimate URLs** (bank logins, long document links, password reset pages).
+A small set of hard legitimate URLs (bank logins, long document links, password resets) is collected by hand for testing.
 
-## URL features (start with about 25)
-Length of URL, host and path; count of dots, hyphens, digits, `@`, `%`; subdomain count; IP address as host; punycode (`xn--`); URL shortener; TLD type; entropy of host; words like login, verify, secure, update; brand name outside the registered domain.
+## Features
+Features are computed from the URL or email text only, with the same code in training and serving.
 
-Remove scheme and `www.` before features, then test what changes.
-
-## Email features
-TF-IDF of subject and body (word 1-2 grams), plus: urgency words, credential or payment requests, generic greeting, link count, sender and link domain mismatch.
-
-For .eml: Reply-To differs from From, visible link text differs from real link, SPF/DKIM/DMARC results in `Authentication-Results`. Headers can be forged, so treat them as hints.
+- **URL:** lengths of URL, host and path; counts of dots, hyphens, digits, `@`, `%`; subdomain count; IP host; punycode; shortener; TLD type; host entropy; keywords such as login or verify; brand name outside the registered domain; presence of a path. Scheme and `www.` are tested with and without.
+- **Email:** TF-IDF of subject and body (word 1-2 grams), urgency and credential language, generic greeting, link count, sender and link domain mismatch.
+- **`.eml`:** Reply-To vs From, link text vs real target, SPF/DKIM/DMARC in `Authentication-Results` (headers can be forged, so used as hints).
 
 ## Risk engine
 ```
@@ -71,7 +67,7 @@ URL:    p = 1 - (1 - p_url) * (1 - r)
 Email:  p = 1 - (1 - p_text) * (1 - p_worst_link) * (1 - r)
 score = round(100 * p)
 ```
-`r` is the sum of rule weights, capped at 0.5. This combination assumes the signals are independent, which is not fully true, so check the final score on validation data. Also compare it with a small logistic regression that learns the combination.
+`r` is the sum of rule weights, capped at 0.5. The combination assumes independent signals, so the final score is checked on validation data and compared with a small logistic regression that learns the combination.
 
 | Score | Band |
 |---|---|
@@ -79,16 +75,16 @@ score = round(100 * p)
 | 30-69 | Suspicious |
 | 70-100 | High risk |
 
-These are starting cut-offs. Tune them on validation data. The score is a risk indicator; only call it a probability if calibration of the **final** score supports that.
+Cut-offs are tuned on validation data. The score is described as a probability only if calibration of the final score supports it.
 
 ## API
-| Method | Path | Body |
+| Method | Path | Purpose |
 |---|---|---|
+| GET | /health | Liveness check for hosting and tests |
 | POST | /api/v1/scan/url | `{"url": "..."}` |
 | POST | /api/v1/scan/email | `{"sender": "", "subject": "", "body": ""}` |
-| POST | /api/v1/scan/eml | file upload |
-| GET | /api/v1/model-info | metrics and versions |
-| GET | /health | status |
+| POST | /api/v1/scan/eml | `.eml` upload |
+| GET | /api/v1/model-info | Metrics and versions |
 
 ```json
 {"score": 86, "band": "high",
@@ -96,21 +92,20 @@ These are starting cut-offs. Tune them on validation data. The score is a risk i
  "model_version": "url-1.0"}
 ```
 
-## Folder structure
+## Repository layout
 ```
-phishlens/
-  app/            main.py, schemas.py, routes/, static/
-  phishlens/      url_features.py, email_parser.py, email_features.py,
-                  rules.py, risk.py, explain.py
-  training/       prepare_data.py, train_url.py, train_email.py, evaluate.py, attacks.py
-  notebooks/
-  models/         saved models and metrics.json
-  tests/
-  data/           ignored by Git
-  docs/           these documents
-  Dockerfile  requirements.txt  README.md  .gitignore  .github/workflows/ci.yml
+app/          main.py, schemas.py, routes/, static/
+phishlens/    url_features.py, email_parser.py, email_features.py, rules.py, risk.py, explain.py
+training/     prepare_data.py, train_url.py, train_email.py, evaluate.py, attacks.py
+notebooks/    exploration
+models/       saved models, metrics.json
+tests/
+data/         not tracked
+docs/
 ```
-Training and serving must import the **same** feature code.
 
 ## Security
-No server-side fetching of user URLs (avoids SSRF). Escape all user text in the UI. Never make submitted links clickable; show them as `hxxp://example[.]com`. Limit body and file size. Load only model files you created, since joblib files can run code.
+- Submitted URLs are never fetched (avoids SSRF).
+- User text is escaped in the UI; links are shown defanged (`hxxp://example[.]com`).
+- Request body and upload sizes are limited.
+- Only self-produced model files are loaded, since joblib files can execute code.
