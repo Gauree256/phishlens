@@ -2,8 +2,8 @@
  
 ## Status
 - Phase: Week 2, data audit
-- Done: repository, environment, FastAPI health and placeholder scan routes, 3 API tests, PhiUSIIL audit (shortcuts, columns, rule baseline)
-- In progress: reading the PhreshPhish dataset card and choosing the main dataset
+- Done: repository, environment, FastAPI health and placeholder scan routes, 3 API tests, PhiUSIIL audit (shortcuts, columns, rule baseline), main dataset chosen (PhreshPhish)
+- In progress: pulling a small URL-only sample from PhreshPhish and auditing it
  
 ## Decisions
 | Date | Decision | Reason |
@@ -15,11 +15,13 @@
 | 28 Dec 2026 | Features from URL or email text only | The running app cannot open pages |
 | Week 2 | Keep only `URL` and `label` from PhiUSIIL | The other columns are page-derived or suspicious; features must be computable from the URL text alone |
 | Week 2 | PhiUSIIL is not the only training source | Its legitimate URLs are all short homepages starting with `https://www.` |
+| Week 2 | Use PhreshPhish as the main URL data (a sample), and keep PhiUSIIL for the audit and extra phishing URLs | In PhreshPhish the safe URLs have paths and not all start with `https://www.`, unlike PhiUSIIL where every safe URL is a short homepage. Needs its own audit before training |
  
 ## Data
 | Dataset | Downloaded | Rows | Notes |
 |---|---|---|---|
 | PhiUSIIL | 28 Dec 2026 | 235,795 | label 1 = legitimate (134,850), 0 = phishing (100,945); 425 duplicate URLs; 56 columns |
+| PhreshPhish | not downloaded yet | 666,315 (train 498,255; test 168,060) | Has `url`, `label`, `date`, `target`; full data is huge because of the HTML column, so only a URL-only sample will be used |
  
 Findings:
 - Every legitimate URL starts with `https://www.`. Among phishing URLs, 48.7% start with `https://` and 41.5% contain `www.`.
@@ -50,7 +52,6 @@ Findings:
 - A notebook was committed with saved outputs containing phishing links; outputs were cleared and the commit amended before pushing.
  
 ## Next
-1. Read the PhreshPhish dataset card and choose the main dataset.
+1. Pull a small URL-only sample from PhreshPhish and audit it the same way as PhiUSIIL.
 2. Clean the data (remove duplicates, flip labels so 1 = phishing).
 3. Write `url_features.py` with tests.
- 
