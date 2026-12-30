@@ -3,8 +3,8 @@
 ## Status
 - Phase: Week 2, data audit
 - Done: repository, environment, FastAPI health and placeholder scan routes, 3 API tests, PhiUSIIL audit (shortcuts, columns, rule baseline), main dataset chosen (PhreshPhish)
-- In progress: pulling a small URL-only sample from PhreshPhish and auditing it
- 
+- In progress: finishing the Week 2 notes; next is Week 3 (URL features and model)
+
 ## Decisions
 | Date | Decision | Reason |
 |---|---|---|
@@ -21,7 +21,7 @@
 | Dataset | Downloaded | Rows | Notes |
 |---|---|---|---|
 | PhiUSIIL | 28 Dec 2026 | 235,795 | label 1 = legitimate (134,850), 0 = phishing (100,945); 425 duplicate URLs; 56 columns |
-| PhreshPhish | not downloaded yet | 666,315 (train 498,255; test 168,060) | Has `url`, `label`, `date`, `target`; full data is huge because of the HTML column, so only a URL-only sample will be used |
+| PhreshPhish | Week 2 (URL-only sample streamed) | 666,315 in total; sampled 20,000 train and 7,000 test | Columns used: `url`, `label`, `date`, `target`. Train 4 Jul 2024 to 8 Sep 2025, test 8 Sep to 16 Dec 2025; the HTML column is never loaded |
  
 Findings:
 - Every legitimate URL starts with `https://www.`. Among phishing URLs, 48.7% start with `https://` and 41.5% contain `www.`.
@@ -39,7 +39,9 @@ Findings:
 | Date | Model | Data and split | Recall at 1% FPR | F1 | Notes |
 |---|---|---|---|---|---|
 | Week 2 | Rule: starts with `https://www.` and has no path | all rows, no split | not measured | not measured | accuracy 0.995, phishing recall 0.989 |
- 
+| Week 2 | Rule: has a path means safe (PhreshPhish) | 20,000 train sample, no split | not measured | not measured | accuracy 0.720 |
+| Week 2 | Rule: host starts with www means safe (PhreshPhish) | 20,000 train sample, no split | not measured | not measured | accuracy 0.752; always guessing safe gives 0.554 |
+
 ## Notes in my own words
 - Why `data/` is in `.gitignore`:
 - What HTTP 422 means and who sends it:
@@ -52,6 +54,16 @@ Findings:
 - A notebook was committed with saved outputs containing phishing links; outputs were cleared and the commit amended before pushing.
  
 ## Next
-1. Pull a small URL-only sample from PhreshPhish and audit it the same way as PhiUSIIL.
-2. Clean the data (remove duplicates, flip labels so 1 = phishing).
-3. Write `url_features.py` with tests.
+1. Clean the data: lowercase and normalise URLs, remove duplicates, make label 1 = phishing.
+2. Write `url_features.py` with tests.
+3. Make a domain-grouped validation split inside the train sample.
+
+## PhreshPhish findings (20,000-row train sample)
+- 11,070 safe and 8,930 phishing, close to the full train split's mix.
+- Safe: 97.8% https, 58.5% www, 92.8% have a path. Phishing: 87.1% https, 4.1% www, 53.8% have a path.
+- All phishing URLs have a scheme; 1.6% of safe URLs have none.
+- Length: safe mean 61 (max 503), phishing mean 52 (max 2,544).
+- 0 duplicates and 0 conflicting labels in the sample.
+- Train dates 4 Jul 2024 to 8 Sep 2025; test dates 8 Sep to 16 Dec 2025; 0 shared URLs. A time-based split is built in.
+- Shortcuts to test: www, path, missing scheme. Plan: remove scheme and www before features and compare, and test on hand-collected legitimate homepages.
+- Single-feature rules: "has a path means safe" gets 72.0% accuracy and "host starts with www means safe" gets 75.2% (always guessing safe gets 55.4%), versus 99.5% for the PhiUSIIL rule. No single URL feature separates the classes here.
