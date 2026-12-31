@@ -42,14 +42,6 @@ Findings:
 | Week 2 | Rule: has a path means safe (PhreshPhish) | 20,000 train sample, no split | not measured | not measured | accuracy 0.720 |
 | Week 2 | Rule: host starts with www means safe (PhreshPhish) | 20,000 train sample, no split | not measured | not measured | accuracy 0.752; always guessing safe gives 0.554 |
 
-## Notes in my own words
-- Why `data/` is in `.gitignore`:
-- What HTTP 422 means and who sends it:
-- GET vs POST:
-- Why the code is in `main.py` and `__init__.py` stays empty:
-- Why duplicate URLs are a problem when testing:
-- Why a model that learns "starts with https://www. means legitimate" fails on real links:
- 
 ## Issues and fixes
 - A notebook was committed with saved outputs containing phishing links; outputs were cleared and the commit amended before pushing.
  
